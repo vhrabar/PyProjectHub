@@ -193,12 +193,12 @@ class ProjectBrowserDialog(
 
     private fun restoreCriteria() {
         restoringState = true
-        val saved = settings.criteria
-        search.text = saved.query
-        toolCombo.item = saved.tool
-        pythonCombo.item = saved.python
-        sortCombo.item = saved.sort
-        groupCheck.isSelected = saved.grouped
+        val (query, tool, python, sort, grouped) = settings.criteria
+        search.text = query
+        toolCombo.item = tool
+        pythonCombo.item = python
+        sortCombo.item = sort
+        groupCheck.isSelected = grouped
         restoringState = false
     }
 
@@ -435,9 +435,9 @@ class ProjectBrowserDialog(
         memberAlone: Boolean,
     ): Path? {
         if (!memberAlone || !settings.state.useWorkspaceInterpreter) return null
-        val member = node as? BrowserNode.Project ?: return null
-        val workspace = member.workspace ?: return null
-        return WorkspaceInterpreter.locate(member.project.dir, workspace.project.dir)
+        val (project, workspace) = node as? BrowserNode.Project ?: return null
+        val root = workspace ?: return null
+        return WorkspaceInterpreter.locate(project.dir, root.project.dir)
     }
 
     /** The interpreter Open Member Alone would hand to the opened project for the current selection. */

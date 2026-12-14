@@ -60,7 +60,8 @@ class ProjectScanner(
     ): ScanResult {
         val started = System.nanoTime()
         val normalized = roots.map { it.toAbsolutePath().normalize() }.distinct()
-        val (present, missing) = normalized.partition { Files.isDirectory(it) }
+        val present = normalized.filter { Files.isDirectory(it) }
+        val missing = normalized - present.toSet()
 
         val found = LinkedHashMap<Path, PyProject>()
         for (root in present) {

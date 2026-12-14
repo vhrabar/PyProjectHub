@@ -27,7 +27,7 @@ class ScanCache {
         val project: PyProject,
     )
 
-    private data class CachedResult(
+    private class CachedResult(
         val roots: List<Path>,
         val options: ScanOptions,
         val result: ScanResult,

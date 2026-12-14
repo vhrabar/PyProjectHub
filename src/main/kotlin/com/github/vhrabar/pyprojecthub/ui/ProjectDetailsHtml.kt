@@ -78,11 +78,11 @@ internal object ProjectDetailsHtml {
 
         if (workspace != null) section(body, "details.members", members(workspace))
         section(body, "details.dependencies", project.dependencies)
-        project.optionalDependencies.forEach { (extra, deps) ->
-            section(body, "details.optional", deps, suffix = " [$extra]")
+        project.optionalDependencies.forEach { extra ->
+            section(body, "details.optional", extra.value, suffix = " [${extra.key}]")
         }
-        project.dependencyGroups.forEach { (group, deps) ->
-            section(body, "details.groups", deps, suffix = " ($group)")
+        project.dependencyGroups.forEach { group ->
+            section(body, "details.groups", group.value, suffix = " (${group.key})")
         }
         if (project.problems.isNotEmpty()) {
             body.append(HtmlChunk.tag("h3").addText(PyProjectHubBundle["details.problems"]))

@@ -60,16 +60,20 @@ object ProjectFilter {
         val minors =
             entries
                 .flatMap { entry -> if (entry is UvWorkspace) listOf(entry.project) + entry.members else listOf(entry.project) }
-                .flatMap { project ->
-                    val fromSpec = project.requiresPython?.let { spec -> SPEC_MINOR.findAll(spec).map { it.groupValues[1] } }.orEmpty()
-                    val fromClassifiers = project.classifiers.mapNotNull { CLASSIFIER_MINOR.find(it.trim())?.groupValues?.get(1) }
-                    fromSpec + fromClassifiers
-                }.mapNotNull(String::toIntOrNull)
+                .flatMap(::declaredMinors)
+                .mapNotNull(String::toIntOrNull)
         val selectedMinor = selected?.let(::minorOf)
         val all = minors + listOfNotNull(selectedMinor)
         val range = if (all.isEmpty()) emptyList() else (all.min()..all.max()).map { "3.$it" }
         // A saved value that isn't a 3.X version is kept, after the derived ones, so it still restores
         return range + listOfNotNull(selected?.takeIf { selectedMinor == null })
+    }
+
+    /** The `X` of every `3.X` that [project]'s `requires-python` or classifiers mention. */
+    private fun declaredMinors(project: PyProject): List<String> {
+        val fromSpec = project.requiresPython?.let { spec -> SPEC_MINOR.findAll(spec).map { it.groupValues[1] } }.orEmpty()
+        val fromClassifiers = project.classifiers.mapNotNull { CLASSIFIER_MINOR.find(it.trim())?.groupValues?.get(1) }
+        return fromSpec.toList() + fromClassifiers
     }
 
     private fun minorOf(version: String): Int? = version.removePrefix("3.").takeIf { it != version }?.toIntOrNull()
@@ -151,8 +155,8 @@ object ProjectFilter {
         version: String,
     ): Boolean {
         val spec = project.requiresPython ?: return true
-        val (major, minor) = version.split('.').mapNotNull(String::toIntOrNull).takeIf { it.size == 2 } ?: return true
-        return RequiresPython.parse(spec)?.allowsMinor(major, minor) ?: true
+        val parts = version.split('.').mapNotNull(String::toIntOrNull).takeIf { it.size == 2 } ?: return true
+        return RequiresPython.parse(spec)?.allowsMinor(major = parts[0], minor = parts[1]) ?: true
     }
 
     private fun searchText(project: PyProject): String =
