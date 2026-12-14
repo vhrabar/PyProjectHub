@@ -415,7 +415,10 @@ class ProjectBrowserDialog(
             }
         }
 
-    private fun openSelected(memberAlone: Boolean) {
+    private fun openSelected(
+        memberAlone: Boolean,
+        windowTarget: WindowTarget = WindowTarget.ASK,
+    ) {
         val node = selectedNode() ?: return
         val target = targetOf(node, memberAlone)
         if (!Files.isDirectory(target)) {
@@ -426,7 +429,7 @@ class ProjectBrowserDialog(
         val workspaceInterpreter = workspaceInterpreterFor(node, memberAlone)
         settings.recordOpened(target)
         close(OK_EXIT_CODE)
-        ProjectOpener.open(target, currentProject, workspaceInterpreter)
+        ProjectOpener.open(target, currentProject, windowTarget, workspaceInterpreter)
     }
 
     /** A member opened alone doesn't see the workspace root's .venv, so it is handed over explicitly unless turned off. */
