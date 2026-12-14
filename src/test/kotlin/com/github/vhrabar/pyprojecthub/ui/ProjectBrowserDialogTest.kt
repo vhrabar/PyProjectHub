@@ -1,5 +1,6 @@
 package com.github.vhrabar.pyprojecthub.ui
 
+import com.github.vhrabar.pyprojecthub.discovery.ScanCache
 import com.github.vhrabar.pyprojecthub.filter.BrowserNode
 import com.github.vhrabar.pyprojecthub.settings.PyProjectHubSettings
 import com.intellij.openapi.ui.DialogWrapper
@@ -10,6 +11,7 @@ import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.ui.tree.TreeUtil
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import javax.swing.tree.DefaultMutableTreeNode
 
 /** Drives the real dialog (not shown) against a temp folder tree inside the headless test IDE. */
@@ -29,6 +31,7 @@ class ProjectBrowserDialogTest : BasePlatformTestCase() {
         val settings = PyProjectHubSettings.getInstance()
         savedState = settings.state
         settings.loadState(PyProjectHubSettings.State().apply { roots = mutableListOf(workDir.toString()) })
+        ScanCache.getInstance().clear()
         dialog = ProjectBrowserDialog(null)
     }
 
@@ -36,6 +39,7 @@ class ProjectBrowserDialogTest : BasePlatformTestCase() {
         try {
             dialog.close(DialogWrapper.CANCEL_EXIT_CODE)
             PyProjectHubSettings.getInstance().loadState(savedState)
+            ScanCache.getInstance().clear()
             workDir.toFile().deleteRecursively()
         } finally {
             super.tearDown()
@@ -154,6 +158,58 @@ class ProjectBrowserDialogTest : BasePlatformTestCase() {
         } finally {
             System.setProperty("user.home", savedHome)
             firstUse.close(DialogWrapper.CANCEL_EXIT_CODE)
+        }
+    }
+
+    /** Opens a second browser, as reopening it would, and closes it after [block]. */
+    private fun reopen(block: (ProjectBrowserDialog) -> Unit) {
+        val again = ProjectBrowserDialog(null)
+        try {
+            block(again)
+        } finally {
+            again.close(DialogWrapper.CANCEL_EXIT_CODE)
+        }
+    }
+
+    private fun awaitScan(of: ProjectBrowserDialog) {
+        of.awaitScanForTests()
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+    }
+
+    fun testReopeningShowsTheLastScanBeforeTheRescanFinishes() {
+        awaitScan()
+
+        reopen { again ->
+            // No events were dispatched yet, so the rescan's result can't have arrived
+            assertEquals(listOf("mono", "  cli", "  core", "scraper"), shownRows(again.treeForTests))
+            assertTrue(again.statusForTests.endsWith("Refreshing…"))
+
+            awaitScan(again)
+            assertFalse(again.statusForTests.endsWith("Refreshing…"))
+        }
+    }
+
+    fun testTheRefreshPicksUpAChangedPyproject() {
+        awaitScan()
+        write("scraper", "[project]\nname = \"harvester\"\n")
+        val file = workDir.resolve("scraper/pyproject.toml")
+        Files.setLastModifiedTime(file, FileTime.fromMillis(Files.getLastModifiedTime(file).toMillis() + 10_000))
+
+        reopen { again ->
+            assertTrue("scraper" in shownRows(again.treeForTests))
+
+            awaitScan(again)
+            assertEquals(listOf("harvester", "mono", "  cli", "  core"), shownRows(again.treeForTests))
+        }
+    }
+
+    fun testChangedScanSettingsDontShowTheLastScan() {
+        awaitScan()
+        PyProjectHubSettings.getInstance().state.maxDepth = 0
+
+        reopen { again ->
+            assertEquals(emptyList<String>(), shownRows(again.treeForTests))
+            assertEquals("Scanning…", again.statusForTests)
         }
     }
 

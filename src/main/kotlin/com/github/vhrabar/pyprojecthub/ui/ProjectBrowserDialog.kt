@@ -441,6 +441,9 @@ class ProjectBrowserDialog(
     internal val searchForTests: SearchTextField get() = search
 
     @get:TestOnly
+    internal val statusForTests: String get() = status.text
+
+    @get:TestOnly
     internal val offeredRootsForTests: List<Path> get() = offeredRoots
 
     /** Does what clicking an offered folder's link does. */
