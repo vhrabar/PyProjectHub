@@ -13,6 +13,7 @@
 ### Changed
 
 - The browser opens with the projects from its last scan and refreshes them in the background. Only `pyproject.toml` files that changed since then are read again.
+- The **Recently opened** sort counts every project the IDE opens, also from the Welcome screen, **File | Open** or **Recent Projects**, not only opens through PyProjectHub. Opens before this version aren't known.
 
 ## [0.0.2] - 2026-11-01
 

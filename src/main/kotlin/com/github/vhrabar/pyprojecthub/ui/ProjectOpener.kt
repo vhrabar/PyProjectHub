@@ -19,14 +19,15 @@ enum class WindowTarget {
 
 object ProjectOpener {
     /** The folders of the projects open in the IDE, in the same normalized form the scanner uses. */
-    fun openProjectDirs(): Set<Path> =
-        ProjectManager.getInstance().openProjects.mapNotNullTo(mutableSetOf()) { project ->
-            project.basePath?.let { base ->
-                try {
-                    Path.of(base).toAbsolutePath().normalize()
-                } catch (_: InvalidPathException) {
-                    null
-                }
+    fun openProjectDirs(): Set<Path> = ProjectManager.getInstance().openProjects.mapNotNullTo(mutableSetOf(), ::dirOf)
+
+    /** [project]'s folder in the same normalized form the scanner uses, or null if it has none. */
+    fun dirOf(project: Project): Path? =
+        project.basePath?.let { base ->
+            try {
+                Path.of(base).toAbsolutePath().normalize()
+            } catch (_: InvalidPathException) {
+                null
             }
         }
 

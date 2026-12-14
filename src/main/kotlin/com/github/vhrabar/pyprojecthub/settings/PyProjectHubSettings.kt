@@ -33,7 +33,7 @@ class PyProjectHubSettings : PersistentStateComponent<PyProjectHubSettings.State
         var sort: String = SortOrder.NAME.name
         var grouped: Boolean = true
 
-        /** Project folder -> epoch millis of the last open through PyProjectHub, for "Recently opened" sorting. */
+        /** Project folder -> epoch millis of the last time the IDE opened it, for "Recently opened" sorting. */
         var openedAt: MutableMap<String, Long> = mutableMapOf()
     }
 
