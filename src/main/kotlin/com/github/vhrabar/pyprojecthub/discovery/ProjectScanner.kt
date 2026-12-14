@@ -43,11 +43,13 @@ data class ScanOptions(
 /**
  * Finds every folder holding a `pyproject.toml` below the given roots and groups uv workspace
  * members under their workspace root. Plain `java.nio`, so it runs on any background thread and
- * in unit tests; [scan]'s `isCancelled` is polled once per visited folder.
+ * in unit tests; [scan]'s `isCancelled` is polled once per visited folder. With a [cache], a
+ * `pyproject.toml` is only parsed again when it or the folder's markers changed since it was cached.
  */
 class ProjectScanner(
     private val options: ScanOptions = ScanOptions(),
     private val parser: PyProjectParser = PyProjectParser(),
+    private val cache: ScanCache? = null,
 ) {
     private val excludeMatchers: List<PathMatcher> =
         options.excludes.filter(String::isNotBlank).map { FileSystems.getDefault().getPathMatcher("glob:${it.trim()}") }
@@ -76,7 +78,10 @@ class ProjectScanner(
         )
     }
 
-    /** Parses `dir/pyproject.toml`; I/O failures become a project with a problem instead of an exception. */
+    /**
+     * Parses `dir/pyproject.toml`, or reuses the cached project while the file and markers are unchanged.
+     * I/O failures become a project with a problem instead of an exception, and are never cached.
+     */
     internal fun read(dir: Path): PyProject {
         val file = dir.resolve(ProjectMarkers.PYPROJECT)
         return try {
@@ -84,7 +89,12 @@ class ProjectScanner(
                 return PyProject(dir, problems = listOf("pyproject.toml is larger than ${MAX_FILE_SIZE / 1024} KB and was skipped"))
             }
             val markers = ProjectMarkers.ALL.filterTo(mutableSetOf()) { Files.exists(dir.resolve(it)) }
-            parser.parse(dir, Files.readString(file), markers, Files.getLastModifiedTime(file).toInstant())
+            val modified = Files.getLastModifiedTime(file)
+            val stamp = ScanCache.Stamp(modified, markers)
+            cache?.project(dir, stamp)?.let { return it }
+            parser
+                .parse(dir, Files.readString(file), markers, modified.toInstant())
+                .also { cache?.storeProject(dir, stamp, it) }
         } catch (e: IOException) {
             PyProject(dir, problems = listOf("Could not read pyproject.toml: ${e.message ?: e.javaClass.simpleName}"))
         }
