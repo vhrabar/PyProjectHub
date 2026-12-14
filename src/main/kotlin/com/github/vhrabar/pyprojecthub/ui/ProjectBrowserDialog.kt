@@ -50,7 +50,6 @@ import com.intellij.util.ui.tree.TreeUtil
 import org.jetbrains.annotations.TestOnly
 import java.awt.BorderLayout
 import java.awt.Dimension
-import java.awt.datatransfer.StringSelection
 import java.awt.event.ActionEvent
 import java.awt.event.MouseEvent
 import java.nio.file.Files
@@ -221,7 +220,7 @@ class ProjectBrowserDialog(
             ) { openSelected(memberAlone = true, WindowTarget.THIS_WINDOW) },
             Separator.getInstance(),
             RowAction(text = { PyProjectHubBundle["browser.menu.copyPath"] }) { node ->
-                CopyPasteManager.getInstance().setContents(StringSelection(node.project.dir.toString()))
+                CopyPasteManager.copyTextToClipboard(node.project.dir.toString())
             },
             RowAction(
                 text = { RevealFileAction.getActionName() },
