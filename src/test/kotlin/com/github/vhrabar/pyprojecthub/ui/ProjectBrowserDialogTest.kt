@@ -3,13 +3,20 @@ package com.github.vhrabar.pyprojecthub.ui
 import com.github.vhrabar.pyprojecthub.discovery.ScanCache
 import com.github.vhrabar.pyprojecthub.filter.BrowserNode
 import com.github.vhrabar.pyprojecthub.settings.PyProjectHubSettings
+import com.intellij.ide.actions.RevealFileAction
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.Separator
+import com.intellij.openapi.ide.CopyPasteManager
+import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.testFramework.TestActionEvent
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.ColoredTreeCellRenderer
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.ui.tree.TreeUtil
+import java.awt.datatransfer.DataFlavor
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
@@ -293,6 +300,125 @@ class ProjectBrowserDialogTest : BasePlatformTestCase() {
         val basePath = requireNotNull(project.basePath)
 
         assertTrue(Path.of(basePath).toAbsolutePath().normalize() in ProjectOpener.openProjectDirs())
+    }
+
+    // endregion
+
+    // region Context menu
+
+    /** Opens a browser as if from [current] (null: the Welcome screen) and closes it after [block]. */
+    private fun withBrowserFrom(
+        current: Project?,
+        block: (ProjectBrowserDialog) -> Unit,
+    ) {
+        val browser = ProjectBrowserDialog(current, emptySet())
+        try {
+            awaitScan(browser)
+            block(browser)
+        } finally {
+            browser.close(DialogWrapper.CANCEL_EXIT_CODE)
+        }
+    }
+
+    /** The context menu items shown for the current selection, by their text after each one's update, in menu order. */
+    private fun shownMenuActions(browser: ProjectBrowserDialog): Map<String, AnAction> =
+        browser.contextMenuForTests.childActionsOrStubs
+            .filter { it !is Separator }
+            .mapNotNull { action ->
+                val event = TestActionEvent.createTestEvent(action)
+                action.update(event)
+                event.presentation.text
+                    ?.takeIf { event.presentation.isEnabledAndVisible }
+                    ?.let { it to action }
+            }.toMap()
+
+    private fun shownMenuItems(browser: ProjectBrowserDialog): List<String> = shownMenuActions(browser).keys.toList()
+
+    /** The items every row gets after the open actions; reveal and terminal depend on the OS and installed plugins. */
+    private fun commonItems(hasCurrentProject: Boolean) =
+        listOfNotNull(
+            "Copy Path",
+            RevealFileAction.getActionName().takeIf { RevealFileAction.isSupported() },
+            "Open in Terminal".takeIf { hasCurrentProject && TerminalOpener.isAvailable() },
+        )
+
+    fun testAStandaloneRowFromTheWelcomeScreenOffersOnlyANewWindow() {
+        withBrowserFrom(null) { browser ->
+            select("scraper", browser.treeForTests)
+
+            assertEquals(listOf("Open in New Window") + commonItems(hasCurrentProject = false), shownMenuItems(browser))
+        }
+    }
+
+    fun testAStandaloneRowFromAProjectAlsoOffersThisWindow() {
+        withBrowserFrom(project) { browser ->
+            select("scraper", browser.treeForTests)
+
+            assertEquals(
+                listOf("Open in New Window", "Open in This Window") + commonItems(hasCurrentProject = true),
+                shownMenuItems(browser),
+            )
+        }
+    }
+
+    fun testAWorkspaceRowOpensTheWorkspace() {
+        withBrowserFrom(project) { browser ->
+            select("mono", browser.treeForTests)
+
+            assertEquals(
+                listOf("Open in New Window", "Open in This Window") + commonItems(hasCurrentProject = true),
+                shownMenuItems(browser),
+            )
+        }
+    }
+
+    fun testAMemberRowOffersTheWorkspaceAndTheMemberAlone() {
+        withBrowserFrom(project) { browser ->
+            select("core", browser.treeForTests)
+
+            assertEquals(
+                listOf(
+                    "Open Workspace in New Window",
+                    "Open Workspace in This Window",
+                    "Open Member Alone in New Window",
+                    "Open Member Alone in This Window",
+                ) + commonItems(hasCurrentProject = true),
+                shownMenuItems(browser),
+            )
+        }
+    }
+
+    fun testAMemberRowFromTheWelcomeScreenHasNoThisWindowItems() {
+        withBrowserFrom(null) { browser ->
+            select("core", browser.treeForTests)
+
+            assertEquals(
+                listOf("Open Workspace in New Window", "Open Member Alone in New Window") + commonItems(hasCurrentProject = false),
+                shownMenuItems(browser),
+            )
+        }
+    }
+
+    fun testNothingIsShownWithoutASelection() {
+        withBrowserFrom(project) { browser ->
+            browser.treeForTests.clearSelection()
+
+            assertEquals(emptyList<String>(), shownMenuItems(browser))
+        }
+    }
+
+    fun testCopyPathCopiesTheRowsOwnFolder() {
+        withBrowserFrom(null) { browser ->
+            select("core", browser.treeForTests)
+            val copyPath = shownMenuActions(browser).getValue("Copy Path")
+            copyPath.actionPerformed(TestActionEvent.createTestEvent(copyPath))
+
+            // A member's own folder, not the workspace root that opening it would use
+            assertEquals(
+                workDir.resolve("mono/packages/core").toString(),
+                CopyPasteManager.getInstance().getContents<String>(DataFlavor.stringFlavor),
+            )
+        }
     }
 
     // endregion

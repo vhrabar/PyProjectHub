@@ -190,13 +190,17 @@ class ProjectBrowserDialog(
                 return true
             }
         }.installOn(tree)
-        PopupHandler.installPopupMenu(tree, contextMenu(), ActionPlaces.POPUP)
+        contextMenu = buildContextMenu()
+        PopupHandler.installPopupMenu(tree, contextMenu, ActionPlaces.POPUP)
     }
 
     // region Context menu
 
+    // Assigned in installListeners, which init calls before the properties declared down here are initialized
+    private lateinit var contextMenu: DefaultActionGroup
+
     /** Right-click actions on a row; the open actions open what the buttons would, in an explicit window. */
-    private fun contextMenu(): DefaultActionGroup {
+    private fun buildContextMenu(): DefaultActionGroup {
         fun isMember(node: BrowserNode) = node is BrowserNode.Project && node.workspace != null
         val hasCurrentProject = currentProject != null
         return DefaultActionGroup(
@@ -551,6 +555,9 @@ class ProjectBrowserDialog(
 
     @get:TestOnly
     internal val searchForTests: SearchTextField get() = search
+
+    @get:TestOnly
+    internal val contextMenuForTests: DefaultActionGroup get() = contextMenu
 
     @get:TestOnly
     internal val statusForTests: String get() = status.text
