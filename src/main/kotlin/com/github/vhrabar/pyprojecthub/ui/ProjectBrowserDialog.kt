@@ -223,6 +223,26 @@ class ProjectBrowserDialog(
                 text = { RevealFileAction.getActionName() },
                 visible = { RevealFileAction.isSupported() },
             ) { node -> RevealFileAction.openDirectory(node.project.dir) },
+            RowAction(
+                text = { PyProjectHubBundle["browser.menu.terminal"] },
+                visible = { hasCurrentProject && TerminalOpener.isAvailable() },
+            ) { node -> openInTerminal(node.project.dir) },
+        )
+    }
+
+    /** Closes the browser and opens [dir] in a new tab of the current project's terminal. */
+    private fun openInTerminal(dir: Path) {
+        val project = currentProject ?: return
+        if (!Files.isDirectory(dir)) {
+            Messages.showErrorDialog(contentPanel, PyProjectHubBundle.message("browser.open.missing", dir), title)
+            startScan()
+            return
+        }
+        close(OK_EXIT_CODE)
+        ApplicationManager.getApplication().invokeLater(
+            { TerminalOpener.open(dir, project) },
+            ModalityState.nonModal(),
+            project.disposed,
         )
     }
 
