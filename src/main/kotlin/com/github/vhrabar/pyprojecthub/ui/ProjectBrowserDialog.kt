@@ -2,6 +2,7 @@ package com.github.vhrabar.pyprojecthub.ui
 
 import com.github.vhrabar.pyprojecthub.PyProjectHubBundle
 import com.github.vhrabar.pyprojecthub.discovery.ProjectScanner
+import com.github.vhrabar.pyprojecthub.discovery.ScanCache
 import com.github.vhrabar.pyprojecthub.filter.BrowserNode
 import com.github.vhrabar.pyprojecthub.filter.FilterCriteria
 import com.github.vhrabar.pyprojecthub.filter.ProjectFilter
@@ -58,8 +59,9 @@ import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.TreeSelectionModel
 
 /**
- * The PyProjectHub browser: scans the configured folders in the background, then lets the user
- * search, filter and sort the projects and open one. uv workspaces are shown as groups.
+ * The PyProjectHub browser: shows the last scan of the configured folders at once, rescans them in
+ * the background, and lets the user search, filter and sort the projects and open one. uv workspaces
+ * are shown as groups.
  */
 class ProjectBrowserDialog(
     private val currentProject: Project?,
@@ -221,12 +223,25 @@ class ProjectBrowserDialog(
         val cancelled = AtomicBoolean(false)
         scanCancelled = cancelled
         val options = settings.scanOptions()
-        status.text = PyProjectHubBundle["browser.status.scanning"]
-        tree.emptyText.text = PyProjectHubBundle["browser.empty.scanning"]
+        val cache = ScanCache.getInstance()
+        val cached = cache.lastResult(roots, options)
+        if (cached != null) {
+            // Shown right away; the rescan below replaces it, re-parsing only the pyproject.toml files that changed
+            onScanFinished(Result.success(cached))
+            status.text += "  ·  " + PyProjectHubBundle["browser.status.refreshing"]
+        } else {
+            status.text = PyProjectHubBundle["browser.status.scanning"]
+            tree.emptyText.text = PyProjectHubBundle["browser.empty.scanning"]
+        }
 
         scanFuture =
             ApplicationManager.getApplication().executeOnPooledThread {
-                val outcome = runCatching { ProjectScanner(options).scan(roots) { cancelled.get() } }
+                val outcome =
+                    runCatching {
+                        ProjectScanner(options, cache = cache)
+                            .scan(roots) { cancelled.get() }
+                            .also { cache.storeResult(roots, options, it) }
+                    }
                 // Only Swing state is touched, so any modality is fine (the dialog itself is modal)
                 ApplicationManager.getApplication().invokeLater(
                     { if (!cancelled.get() && !isDisposed) onScanFinished(outcome) },
