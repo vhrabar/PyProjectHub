@@ -6,13 +6,17 @@ import com.github.vhrabar.pyprojecthub.model.PyProject
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.util.io.FileUtil
 import com.intellij.ui.ColoredTreeCellRenderer
+import com.intellij.ui.JBColor
 import com.intellij.ui.SimpleTextAttributes
+import java.nio.file.Path
 import javax.swing.JTree
 import javax.swing.tree.DefaultMutableTreeNode
 
 internal class ProjectTreeCellRenderer(
     private val query: () -> String,
     private val grouped: () -> Boolean,
+    /** Whether the project in a folder is already open in the IDE. */
+    private val isOpen: (Path) -> Boolean = { false },
 ) : ColoredTreeCellRenderer() {
     override fun customizeCellRenderer(
         tree: JTree,
@@ -29,6 +33,7 @@ internal class ProjectTreeCellRenderer(
                 icon = AllIcons.Nodes.ModuleGroup
                 appendHighlighted(root.displayName, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
                 appendVersion(root)
+                appendOpenBadge(root)
                 append(
                     "  " + PyProjectHubBundle.message("tree.workspace.members", node.workspace.members.size),
                     SimpleTextAttributes.GRAYED_ATTRIBUTES,
@@ -42,6 +47,7 @@ internal class ProjectTreeCellRenderer(
                 icon = if (workspace != null) AllIcons.Nodes.Module else AllIcons.Nodes.Folder
                 appendHighlighted(project.displayName, SimpleTextAttributes.REGULAR_ATTRIBUTES)
                 appendVersion(project)
+                appendOpenBadge(project)
                 project.primaryTool?.let { append("  ${it.displayName}", SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES) }
                 when {
                     workspace != null && grouped() -> {
@@ -72,6 +78,10 @@ internal class ProjectTreeCellRenderer(
         project.version?.let { append("  $it", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
     }
 
+    private fun appendOpenBadge(project: PyProject) {
+        if (isOpen(project.dir)) append("  " + PyProjectHubBundle["tree.open"], OPEN_BADGE_ATTRIBUTES)
+    }
+
     private fun appendPath(path: String) {
         append("  $path", SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES)
     }
@@ -99,5 +109,13 @@ internal class ProjectTreeCellRenderer(
             append(text.substring(start, end), if (marked[start]) highlight else attributes)
             start = end
         }
+    }
+
+    private companion object {
+        val OPEN_BADGE_ATTRIBUTES =
+            SimpleTextAttributes(
+                SimpleTextAttributes.STYLE_SMALLER,
+                JBColor.namedColor("Label.successForeground", JBColor(0x368746, 0x5FAD65)),
+            )
     }
 }

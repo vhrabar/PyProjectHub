@@ -65,6 +65,8 @@ import javax.swing.tree.TreeSelectionModel
  */
 class ProjectBrowserDialog(
     private val currentProject: Project?,
+    /** Folders of the projects open in the IDE; they are marked, and opening one focuses it instead. */
+    private val openProjectDirs: Set<Path> = ProjectOpener.openProjectDirs(),
 ) : DialogWrapper(currentProject, true) {
     private val settings = PyProjectHubSettings.getInstance()
 
@@ -118,7 +120,8 @@ class ProjectBrowserDialog(
         tree.isRootVisible = false
         tree.showsRootHandles = true
         tree.selectionModel.selectionMode = TreeSelectionModel.SINGLE_TREE_SELECTION
-        tree.cellRenderer = ProjectTreeCellRenderer(query = { search.text }, grouped = { groupCheck.isSelected })
+        tree.cellRenderer =
+            ProjectTreeCellRenderer(query = { search.text }, grouped = { groupCheck.isSelected }, isOpen = openProjectDirs::contains)
 
         details.isEditable = false
         details.editorKit = HTMLEditorKitBuilder.simple()
@@ -373,30 +376,48 @@ class ProjectBrowserDialog(
         val node = selectedNode()
         val isMember = node is BrowserNode.Project && node.workspace != null
         okAction.isEnabled = node != null
-        setOKButtonText(PyProjectHubBundle[if (isMember || node is BrowserNode.Workspace) "browser.open.workspace" else "browser.open"])
+        setOKButtonText(
+            PyProjectHubBundle[
+                when {
+                    node != null && targetOf(node, memberAlone = false) in openProjectDirs -> "browser.focus"
+                    isMember || node is BrowserNode.Workspace -> "browser.open.workspace"
+                    else -> "browser.open"
+                },
+            ],
+        )
         openMemberAction.isEnabled = isMember
+        openMemberAction.putValue(
+            Action.NAME,
+            PyProjectHubBundle[if (isMember && node.project.dir in openProjectDirs) "browser.focus.member" else "browser.open.member"],
+        )
         details.text = node?.let(ProjectDetailsHtml::render).orEmpty()
         details.caretPosition = 0
     }
 
     override fun doOKAction() = openSelected(memberAlone = false)
 
+    /** The folder opening [node] opens. */
+    private fun targetOf(
+        node: BrowserNode,
+        memberAlone: Boolean,
+    ): Path =
+        when (node) {
+            is BrowserNode.Workspace -> {
+                node.workspace.project.dir
+            }
+
+            // A member opens its workspace root unless asked otherwise: uv.lock and the shared .venv live there
+            is BrowserNode.Project -> {
+                node.workspace
+                    ?.takeUnless { memberAlone }
+                    ?.project
+                    ?.dir ?: node.project.dir
+            }
+        }
+
     private fun openSelected(memberAlone: Boolean) {
         val node = selectedNode() ?: return
-        val target: Path =
-            when (node) {
-                is BrowserNode.Workspace -> {
-                    node.workspace.project.dir
-                }
-
-                // A member opens its workspace root unless asked otherwise: uv.lock and the shared .venv live there
-                is BrowserNode.Project -> {
-                    node.workspace
-                        ?.takeUnless { memberAlone }
-                        ?.project
-                        ?.dir ?: node.project.dir
-                }
-            }
+        val target = targetOf(node, memberAlone)
         if (!Files.isDirectory(target)) {
             Messages.showErrorDialog(contentPanel, PyProjectHubBundle.message("browser.open.missing", target), title)
             startScan()
@@ -433,6 +454,9 @@ class ProjectBrowserDialog(
 
     @get:TestOnly
     internal val isOpenMemberEnabledForTests: Boolean get() = openMemberAction.isEnabled
+
+    @get:TestOnly
+    internal val openMemberTextForTests: String? get() = openMemberAction.getValue(Action.NAME) as? String
 
     @get:TestOnly
     internal val treeForTests: Tree get() = tree
