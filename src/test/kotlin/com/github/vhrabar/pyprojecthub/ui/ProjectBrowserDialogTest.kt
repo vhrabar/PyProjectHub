@@ -6,6 +6,7 @@ import com.github.vhrabar.pyprojecthub.settings.PyProjectHubSettings
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.ui.ColoredTreeCellRenderer
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.ui.tree.TreeUtil
@@ -76,13 +77,31 @@ class ProjectBrowserDialogTest : BasePlatformTestCase() {
                 }
             }.toList()
 
-    private fun select(name: String) {
-        val node =
-            TreeUtil
-                .treeNodeTraverser(tree.model.root as DefaultMutableTreeNode)
-                .filter(DefaultMutableTreeNode::class.java)
-                .first { (it.userObject as? BrowserNode)?.project?.displayName == name }
-        TreeUtil.selectNode(tree, node)
+    private fun nodeNamed(
+        name: String,
+        of: Tree = tree,
+    ): DefaultMutableTreeNode =
+        TreeUtil
+            .treeNodeTraverser(of.model.root as DefaultMutableTreeNode)
+            .filter(DefaultMutableTreeNode::class.java)
+            .first { (it.userObject as? BrowserNode)?.project?.displayName == name }
+
+    private fun select(
+        name: String,
+        of: Tree = tree,
+    ) {
+        TreeUtil.selectNode(of, nodeNamed(name, of))
+    }
+
+    /** The text the tree's renderer draws for the row of [name]. */
+    private fun renderedRow(
+        name: String,
+        of: Tree,
+    ): String {
+        val node = nodeNamed(name, of)
+        val row = of.getRowForPath(TreeUtil.getPathFromRoot(node))
+        val renderer = of.cellRenderer.getTreeCellRendererComponent(of, node, false, true, true, row, false)
+        return (renderer as ColoredTreeCellRenderer).getCharSequence(false).toString()
     }
 
     fun testScanFillsTheTreeWithWorkspacesAndProjects() {
@@ -212,6 +231,71 @@ class ProjectBrowserDialogTest : BasePlatformTestCase() {
             assertEquals("Scanning…", again.statusForTests)
         }
     }
+
+    // region Already-open projects
+
+    /** Opens a browser that sees the projects in [openDirs] (relative to the work folder) as open in the IDE. */
+    private fun withOpen(
+        vararg openDirs: String,
+        block: (ProjectBrowserDialog) -> Unit,
+    ) {
+        val browser = ProjectBrowserDialog(null, openDirs.mapTo(mutableSetOf()) { workDir.resolve(it) })
+        try {
+            awaitScan(browser)
+            block(browser)
+        } finally {
+            browser.close(DialogWrapper.CANCEL_EXIT_CODE)
+        }
+    }
+
+    fun testAnOpenStandaloneProjectIsMarkedAndFocused() {
+        withOpen("scraper") { browser ->
+            assertTrue(renderedRow("scraper", browser.treeForTests).contains("open"))
+            assertFalse(renderedRow("mono", browser.treeForTests).contains("open"))
+
+            select("scraper", browser.treeForTests)
+            assertEquals("Focus", browser.okButtonTextForTests)
+        }
+    }
+
+    fun testAnOpenWorkspaceIsFocusedFromItsMembers() {
+        withOpen("mono") { browser ->
+            assertTrue(renderedRow("mono", browser.treeForTests).contains("open"))
+            assertFalse(renderedRow("core", browser.treeForTests).contains("open"))
+
+            select("core", browser.treeForTests)
+            // OK opens the workspace root, which is open; the member alone isn't
+            assertEquals("Focus", browser.okButtonTextForTests)
+            assertEquals("Open Member Alone", browser.openMemberTextForTests)
+        }
+    }
+
+    fun testAMemberOpenOnItsOwnIsFocusedByOpenMemberAlone() {
+        withOpen("mono/packages/core") { browser ->
+            assertTrue(renderedRow("core", browser.treeForTests).contains("open"))
+
+            select("core", browser.treeForTests)
+            assertEquals("Open Workspace", browser.okButtonTextForTests)
+            assertEquals("Focus Member", browser.openMemberTextForTests)
+        }
+    }
+
+    fun testNothingIsMarkedWhenNoScannedProjectIsOpen() {
+        withOpen("elsewhere") { browser ->
+            assertTrue(listOf("mono", "core", "cli", "scraper").none { renderedRow(it, browser.treeForTests).contains("open") })
+
+            select("scraper", browser.treeForTests)
+            assertEquals("Open", browser.okButtonTextForTests)
+        }
+    }
+
+    fun testOpenProjectDirsIncludesTheProjectsOpenInTheIde() {
+        val basePath = requireNotNull(project.basePath)
+
+        assertTrue(Path.of(basePath).toAbsolutePath().normalize() in ProjectOpener.openProjectDirs())
+    }
+
+    // endregion
 
     fun testSearchFiltersTheTree() {
         awaitScan()
