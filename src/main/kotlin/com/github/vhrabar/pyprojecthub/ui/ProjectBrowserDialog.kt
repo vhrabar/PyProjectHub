@@ -12,10 +12,18 @@ import com.github.vhrabar.pyprojecthub.model.ScanResult
 import com.github.vhrabar.pyprojecthub.python.WorkspaceInterpreter
 import com.github.vhrabar.pyprojecthub.settings.PyProjectHubConfigurable
 import com.github.vhrabar.pyprojecthub.settings.PyProjectHubSettings
+import com.intellij.ide.actions.RevealFileAction
+import com.intellij.openapi.actionSystem.ActionPlaces
+import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.actionSystem.Separator
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.diagnostic.thisLogger
+import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.options.ShowSettingsUtil
+import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.DialogWrapper
@@ -24,6 +32,7 @@ import com.intellij.openapi.util.io.FileUtil
 import com.intellij.ui.DocumentAdapter
 import com.intellij.ui.DoubleClickListener
 import com.intellij.ui.OnePixelSplitter
+import com.intellij.ui.PopupHandler
 import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.SimpleListCellRenderer
@@ -41,6 +50,7 @@ import com.intellij.util.ui.tree.TreeUtil
 import org.jetbrains.annotations.TestOnly
 import java.awt.BorderLayout
 import java.awt.Dimension
+import java.awt.datatransfer.StringSelection
 import java.awt.event.ActionEvent
 import java.awt.event.MouseEvent
 import java.nio.file.Files
@@ -180,7 +190,62 @@ class ProjectBrowserDialog(
                 return true
             }
         }.installOn(tree)
+        PopupHandler.installPopupMenu(tree, contextMenu(), ActionPlaces.POPUP)
     }
+
+    // region Context menu
+
+    /** Right-click actions on a row; the open actions open what the buttons would, in an explicit window. */
+    private fun contextMenu(): DefaultActionGroup {
+        fun isMember(node: BrowserNode) = node is BrowserNode.Project && node.workspace != null
+        val hasCurrentProject = currentProject != null
+        return DefaultActionGroup(
+            RowAction(
+                text = { PyProjectHubBundle[if (isMember(it)) "browser.menu.workspace.newWindow" else "browser.menu.newWindow"] },
+            ) { openSelected(memberAlone = false, WindowTarget.NEW_WINDOW) },
+            RowAction(
+                text = { PyProjectHubBundle[if (isMember(it)) "browser.menu.workspace.thisWindow" else "browser.menu.thisWindow"] },
+                visible = { hasCurrentProject },
+            ) { openSelected(memberAlone = false, WindowTarget.THIS_WINDOW) },
+            RowAction(
+                text = { PyProjectHubBundle["browser.menu.member.newWindow"] },
+                visible = ::isMember,
+            ) { openSelected(memberAlone = true, WindowTarget.NEW_WINDOW) },
+            RowAction(
+                text = { PyProjectHubBundle["browser.menu.member.thisWindow"] },
+                visible = { isMember(it) && hasCurrentProject },
+            ) { openSelected(memberAlone = true, WindowTarget.THIS_WINDOW) },
+            Separator.getInstance(),
+            RowAction(text = { PyProjectHubBundle["browser.menu.copyPath"] }) { node ->
+                CopyPasteManager.getInstance().setContents(StringSelection(node.project.dir.toString()))
+            },
+            RowAction(
+                text = { RevealFileAction.getActionName() },
+                visible = { RevealFileAction.isSupported() },
+            ) { node -> RevealFileAction.openDirectory(node.project.dir) },
+        )
+    }
+
+    /** An action on the selected row, hidden while nothing is selected or [visible] says no. */
+    private inner class RowAction(
+        private val text: (BrowserNode) -> String,
+        private val visible: (BrowserNode) -> Boolean = { true },
+        private val perform: (BrowserNode) -> Unit,
+    ) : DumbAwareAction() {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+
+        override fun update(e: AnActionEvent) {
+            val node = selectedNode()
+            e.presentation.isEnabledAndVisible = node != null && visible(node)
+            if (node != null) e.presentation.text = text(node)
+        }
+
+        override fun actionPerformed(e: AnActionEvent) {
+            selectedNode()?.let(perform)
+        }
+    }
+
+    // endregion
 
     private fun criteria() =
         FilterCriteria(

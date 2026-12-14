@@ -8,6 +8,7 @@
 
 - **Open Member Alone** now sets up the workspace's shared `.venv` as the member's interpreter when the project has none yet. A notification names the interpreter and offers **Undo**. An interpreter that's already configured is never replaced. Turn this off in **Settings | Tools | PyProjectHub**.
 - Projects that are already open in the IDE are marked **open** in the browser, and the open button reads **Focus** for them.
+- Right-click a project in the browser to open it in a new window or in this window, copy its path, or reveal its folder in the file manager. For a workspace member, the menu can open the workspace or just the member.
 
 ### Changed
 
