@@ -24,13 +24,16 @@ class PyProjectHubSettings : PersistentStateComponent<PyProjectHubSettings.State
         var skipHidden: Boolean = true
         var followSymlinks: Boolean = false
 
+        /** Whether a uv workspace member opened alone gets the workspace root's `.venv` as its interpreter. */
+        var useWorkspaceInterpreter: Boolean = true
+
         var query: String = ""
         var tool: String? = null
         var python: String? = null
         var sort: String = SortOrder.NAME.name
         var grouped: Boolean = true
 
-        /** Project folder -> epoch millis of the last open through PyProjectHub, for "Recently opened" sorting. */
+        /** Project folder -> epoch millis of the last time the IDE opened it, for "Recently opened" sorting. */
         var openedAt: MutableMap<String, Long> = mutableMapOf()
     }
 

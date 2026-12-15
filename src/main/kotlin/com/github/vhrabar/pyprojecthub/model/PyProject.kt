@@ -62,7 +62,12 @@ data class PyProject(
 
     /** Every dependency requirement, including optional ones and dependency groups. */
     val allDependencies: List<String>
-        get() = dependencies + optionalDependencies.values.flatten() + dependencyGroups.values.flatten()
+        get() =
+            buildList {
+                addAll(dependencies)
+                optionalDependencies.values.forEach(::addAll)
+                dependencyGroups.values.forEach(::addAll)
+            }
 }
 
 /** A top-level row of the scan result: either a standalone project or a uv workspace with its members. */

@@ -16,6 +16,8 @@
             parentId="tools"
             instance="com.github.vhrabar.pyprojecthub.settings.PyProjectHubConfigurable"
             key="settings.displayName"/>
+        <notificationGroup id="PyProjectHub" displayType="BALLOON" key="notification.group"/>
+        <postStartupActivity implementation="com.github.vhrabar.pyprojecthub.startup.RecordProjectOpenActivity"/>
     </extensions>
 
     <actions resource-bundle="messages.PyProjectHubBundle">

@@ -4,6 +4,7 @@ import org.jetbrains.changelog.markdownToHTML
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -18,8 +19,8 @@ dependencies {
 
     // IntelliJ Platform Gradle Plugin Dependencies Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html
     intellijPlatform {
-        // Unified PyCharm (2025.3+); pycharmCommunity()/pycharmProfessional() only cover older releases
-        pycharm("2025.3")
+        // The oldest supported IDE
+        pycharm("2026.1")
         bundledPlugin("PythonCore")
         testFramework(TestFrameworkType.Platform)
     }
@@ -104,6 +105,7 @@ kotlin {
 
     compilerOptions {
         jvmDefault = JvmDefaultMode.NO_COMPATIBILITY
+        apiVersion = KotlinVersion.KOTLIN_2_3
     }
 }
 

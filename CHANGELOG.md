@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Open Member Alone** now sets up the workspace's shared `.venv` as the member's interpreter when the project has none yet. A notification names the interpreter and offers **Undo**. An interpreter that's already configured is never replaced. Turn this off in **Settings | Tools | PyProjectHub**.
+- Projects that are already open in the IDE are marked **open** in the browser, and the open button reads **Focus** for them.
+- Right-click a project in the browser to open it in a new window or in this window, copy its path, reveal its folder in the file manager, or open it in the current project's terminal. For a workspace member, the menu can open the workspace or just the member.
+
+### Changed
+
+- The browser opens with the projects from its last scan and refreshes them in the background. Only `pyproject.toml` files that changed since then are read again.
+- The **Recently opened** sort counts every project the IDE opens, also from the Welcome screen, **File | Open** or **Recent Projects**, not only opens through PyProjectHub. Opens before this version aren't known.
+- Requires PyCharm 2026.1 or later. PyCharm 2025.3 is no longer supported.
+
 ## [0.0.2] - 2026-11-01
 
 ### Changed

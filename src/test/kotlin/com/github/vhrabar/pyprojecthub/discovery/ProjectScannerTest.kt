@@ -4,12 +4,15 @@ import com.github.vhrabar.pyprojecthub.model.PythonTool
 import com.github.vhrabar.pyprojecthub.model.StandaloneProject
 import com.github.vhrabar.pyprojecthub.model.UvWorkspace
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 
 class ProjectScannerTest {
     @get:Rule
@@ -160,4 +163,109 @@ class ProjectScannerTest {
         assertTrue(result.cancelled)
         assertTrue(result.entries.isEmpty())
     }
+
+    // region Scan cache
+
+    private val cache = ScanCache()
+
+    private fun cachedScan() = ProjectScanner(cache = cache).scan(listOf(root))
+
+    /** Rewrites [dir]'s pyproject.toml but keeps its modification time, so only a re-parse can see the change. */
+    private fun rewriteKeepingModificationTime(
+        dir: Path,
+        toml: String,
+    ) {
+        val file = dir.resolve("pyproject.toml")
+        val modified = Files.getLastModifiedTime(file)
+        Files.writeString(file, toml)
+        Files.setLastModifiedTime(file, modified)
+    }
+
+    private fun touch(dir: Path) {
+        val file = dir.resolve("pyproject.toml")
+        Files.setLastModifiedTime(file, FileTime.fromMillis(Files.getLastModifiedTime(file).toMillis() + 10_000))
+    }
+
+    @Test
+    fun anUnchangedProjectIsReusedFromTheCache() {
+        val app = project("app")
+        val first = cachedScan().entries.single().project
+
+        rewriteKeepingModificationTime(app, "[project]\nname = \"renamed\"\n")
+        val second = cachedScan().entries.single().project
+
+        assertSame(first, second)
+        assertEquals("app", second.displayName)
+    }
+
+    @Test
+    fun aChangedModificationTimeIsParsedAgain() {
+        val app = project("app")
+        val first = cachedScan().entries.single().project
+
+        rewriteKeepingModificationTime(app, "[project]\nname = \"renamed\"\n")
+        touch(app)
+        val second = cachedScan().entries.single().project
+
+        assertNotSame(first, second)
+        assertEquals("renamed", second.displayName)
+    }
+
+    @Test
+    fun anAddedMarkerIsParsedAgain() {
+        val app = project("app")
+        assertTrue(
+            PythonTool.UV !in
+                cachedScan()
+                    .entries
+                    .single()
+                    .project.tools,
+        )
+
+        Files.writeString(app.resolve("uv.lock"), "")
+
+        assertTrue(
+            PythonTool.UV in
+                cachedScan()
+                    .entries
+                    .single()
+                    .project.tools,
+        )
+    }
+
+    @Test
+    fun workspaceMembersAreReusedFromTheCache() {
+        workspace("mono", "\"packages/*\"")
+        val core = project("mono/packages/core")
+        cachedScan()
+
+        rewriteKeepingModificationTime(core, "[project]\nname = \"renamed\"\n")
+        val members =
+            cachedScan()
+                .entries
+                .filterIsInstance<UvWorkspace>()
+                .single()
+                .members
+
+        // Members are copies (the resolver adds uv to their tools), so the unchanged name shows the reuse
+        assertEquals(listOf("core"), members.map { it.displayName })
+    }
+
+    @Test
+    fun withoutACacheEveryScanParsesAgain() {
+        val app = project("app")
+        scan()
+
+        rewriteKeepingModificationTime(app, "[project]\nname = \"renamed\"\n")
+
+        assertEquals(
+            "renamed",
+            scan()
+                .entries
+                .single()
+                .project.displayName,
+        )
+    }
+
+    // endregion
 }

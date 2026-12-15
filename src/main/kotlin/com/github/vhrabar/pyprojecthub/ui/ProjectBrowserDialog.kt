@@ -2,18 +2,28 @@ package com.github.vhrabar.pyprojecthub.ui
 
 import com.github.vhrabar.pyprojecthub.PyProjectHubBundle
 import com.github.vhrabar.pyprojecthub.discovery.ProjectScanner
+import com.github.vhrabar.pyprojecthub.discovery.ScanCache
 import com.github.vhrabar.pyprojecthub.filter.BrowserNode
 import com.github.vhrabar.pyprojecthub.filter.FilterCriteria
 import com.github.vhrabar.pyprojecthub.filter.ProjectFilter
 import com.github.vhrabar.pyprojecthub.filter.SortOrder
 import com.github.vhrabar.pyprojecthub.model.PythonTool
 import com.github.vhrabar.pyprojecthub.model.ScanResult
+import com.github.vhrabar.pyprojecthub.python.WorkspaceInterpreter
 import com.github.vhrabar.pyprojecthub.settings.PyProjectHubConfigurable
 import com.github.vhrabar.pyprojecthub.settings.PyProjectHubSettings
+import com.intellij.ide.actions.RevealFileAction
+import com.intellij.openapi.actionSystem.ActionPlaces
+import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.actionSystem.Separator
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.diagnostic.thisLogger
+import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.options.ShowSettingsUtil
+import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.DialogWrapper
@@ -22,6 +32,7 @@ import com.intellij.openapi.util.io.FileUtil
 import com.intellij.ui.DocumentAdapter
 import com.intellij.ui.DoubleClickListener
 import com.intellij.ui.OnePixelSplitter
+import com.intellij.ui.PopupHandler
 import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.SimpleListCellRenderer
@@ -57,11 +68,14 @@ import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.TreeSelectionModel
 
 /**
- * The PyProjectHub browser: scans the configured folders in the background, then lets the user
- * search, filter and sort the projects and open one. uv workspaces are shown as groups.
+ * The PyProjectHub browser: shows the last scan of the configured folders at once, rescans them in
+ * the background, and lets the user search, filter and sort the projects and open one. uv workspaces
+ * are shown as groups.
  */
 class ProjectBrowserDialog(
     private val currentProject: Project?,
+    /** Folders of the projects open in the IDE; they are marked, and opening one focuses it instead. */
+    private val openProjectDirs: Set<Path> = ProjectOpener.openProjectDirs(),
 ) : DialogWrapper(currentProject, true) {
     private val settings = PyProjectHubSettings.getInstance()
 
@@ -115,7 +129,8 @@ class ProjectBrowserDialog(
         tree.isRootVisible = false
         tree.showsRootHandles = true
         tree.selectionModel.selectionMode = TreeSelectionModel.SINGLE_TREE_SELECTION
-        tree.cellRenderer = ProjectTreeCellRenderer(query = { search.text }, grouped = { groupCheck.isSelected })
+        tree.cellRenderer =
+            ProjectTreeCellRenderer(query = { search.text }, grouped = { groupCheck.isSelected }, isOpen = openProjectDirs::contains)
 
         details.isEditable = false
         details.editorKit = HTMLEditorKitBuilder.simple()
@@ -174,7 +189,86 @@ class ProjectBrowserDialog(
                 return true
             }
         }.installOn(tree)
+        contextMenu = buildContextMenu()
+        PopupHandler.installPopupMenu(tree, contextMenu, ActionPlaces.POPUP)
     }
+
+    // region Context menu
+
+    // Assigned in installListeners, which init calls before the properties declared down here are initialized
+    private lateinit var contextMenu: DefaultActionGroup
+
+    /** Right-click actions on a row; the open actions open what the buttons would, in an explicit window. */
+    private fun buildContextMenu(): DefaultActionGroup {
+        fun isMember(node: BrowserNode) = node is BrowserNode.Project && node.workspace != null
+        val hasCurrentProject = currentProject != null
+        return DefaultActionGroup(
+            RowAction(
+                text = { PyProjectHubBundle[if (isMember(it)) "browser.menu.workspace.newWindow" else "browser.menu.newWindow"] },
+            ) { openSelected(memberAlone = false, WindowTarget.NEW_WINDOW) },
+            RowAction(
+                text = { PyProjectHubBundle[if (isMember(it)) "browser.menu.workspace.thisWindow" else "browser.menu.thisWindow"] },
+                visible = { hasCurrentProject },
+            ) { openSelected(memberAlone = false, WindowTarget.THIS_WINDOW) },
+            RowAction(
+                text = { PyProjectHubBundle["browser.menu.member.newWindow"] },
+                visible = ::isMember,
+            ) { openSelected(memberAlone = true, WindowTarget.NEW_WINDOW) },
+            RowAction(
+                text = { PyProjectHubBundle["browser.menu.member.thisWindow"] },
+                visible = { isMember(it) && hasCurrentProject },
+            ) { openSelected(memberAlone = true, WindowTarget.THIS_WINDOW) },
+            Separator.getInstance(),
+            RowAction(text = { PyProjectHubBundle["browser.menu.copyPath"] }) { node ->
+                CopyPasteManager.copyTextToClipboard(node.project.dir.toString())
+            },
+            RowAction(
+                text = { RevealFileAction.getActionName() },
+                visible = { RevealFileAction.isSupported() },
+            ) { node -> RevealFileAction.openDirectory(node.project.dir) },
+            RowAction(
+                text = { PyProjectHubBundle["browser.menu.terminal"] },
+                visible = { hasCurrentProject && TerminalOpener.isAvailable() },
+            ) { node -> openInTerminal(node.project.dir) },
+        )
+    }
+
+    /** Closes the browser and opens [dir] in a new tab of the current project's terminal. */
+    private fun openInTerminal(dir: Path) {
+        val project = currentProject ?: return
+        if (!Files.isDirectory(dir)) {
+            Messages.showErrorDialog(contentPanel, PyProjectHubBundle.message("browser.open.missing", dir), title)
+            startScan()
+            return
+        }
+        close(OK_EXIT_CODE)
+        ApplicationManager.getApplication().invokeLater(
+            { TerminalOpener.open(dir, project) },
+            ModalityState.nonModal(),
+            project.disposed,
+        )
+    }
+
+    /** An action on the selected row, hidden while nothing is selected or [visible] says no. */
+    private inner class RowAction(
+        private val text: (BrowserNode) -> String,
+        private val visible: (BrowserNode) -> Boolean = { true },
+        private val perform: (BrowserNode) -> Unit,
+    ) : DumbAwareAction() {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+
+        override fun update(e: AnActionEvent) {
+            val node = selectedNode()
+            e.presentation.isEnabledAndVisible = node != null && visible(node)
+            if (node != null) e.presentation.text = text(node)
+        }
+
+        override fun actionPerformed(e: AnActionEvent) {
+            selectedNode()?.let(perform)
+        }
+    }
+
+    // endregion
 
     private fun criteria() =
         FilterCriteria(
@@ -187,12 +281,12 @@ class ProjectBrowserDialog(
 
     private fun restoreCriteria() {
         restoringState = true
-        val saved = settings.criteria
-        search.text = saved.query
-        toolCombo.item = saved.tool
-        pythonCombo.item = saved.python
-        sortCombo.item = saved.sort
-        groupCheck.isSelected = saved.grouped
+        val (query, tool, python, sort, grouped) = settings.criteria
+        search.text = query
+        toolCombo.item = tool
+        pythonCombo.item = python
+        sortCombo.item = sort
+        groupCheck.isSelected = grouped
         restoringState = false
     }
 
@@ -220,12 +314,25 @@ class ProjectBrowserDialog(
         val cancelled = AtomicBoolean(false)
         scanCancelled = cancelled
         val options = settings.scanOptions()
-        status.text = PyProjectHubBundle["browser.status.scanning"]
-        tree.emptyText.text = PyProjectHubBundle["browser.empty.scanning"]
+        val cache = ScanCache.getInstance()
+        val cached = cache.lastResult(roots, options)
+        if (cached != null) {
+            // Shown right away; the rescan below replaces it, re-parsing only the pyproject.toml files that changed
+            onScanFinished(Result.success(cached))
+            status.text += "  ·  " + PyProjectHubBundle["browser.status.refreshing"]
+        } else {
+            status.text = PyProjectHubBundle["browser.status.scanning"]
+            tree.emptyText.text = PyProjectHubBundle["browser.empty.scanning"]
+        }
 
         scanFuture =
             ApplicationManager.getApplication().executeOnPooledThread {
-                val outcome = runCatching { ProjectScanner(options).scan(roots) { cancelled.get() } }
+                val outcome =
+                    runCatching {
+                        ProjectScanner(options, cache = cache)
+                            .scan(roots) { cancelled.get() }
+                            .also { cache.storeResult(roots, options, it) }
+                    }
                 // Only Swing state is touched, so any modality is fine (the dialog itself is modal)
                 ApplicationManager.getApplication().invokeLater(
                     { if (!cancelled.get() && !isDisposed) onScanFinished(outcome) },
@@ -357,39 +464,76 @@ class ProjectBrowserDialog(
         val node = selectedNode()
         val isMember = node is BrowserNode.Project && node.workspace != null
         okAction.isEnabled = node != null
-        setOKButtonText(PyProjectHubBundle[if (isMember || node is BrowserNode.Workspace) "browser.open.workspace" else "browser.open"])
+        setOKButtonText(
+            PyProjectHubBundle[
+                when {
+                    node != null && targetOf(node, memberAlone = false) in openProjectDirs -> "browser.focus"
+                    isMember || node is BrowserNode.Workspace -> "browser.open.workspace"
+                    else -> "browser.open"
+                },
+            ],
+        )
         openMemberAction.isEnabled = isMember
+        openMemberAction.putValue(
+            Action.NAME,
+            PyProjectHubBundle[if (isMember && node.project.dir in openProjectDirs) "browser.focus.member" else "browser.open.member"],
+        )
         details.text = node?.let(ProjectDetailsHtml::render).orEmpty()
         details.caretPosition = 0
     }
 
     override fun doOKAction() = openSelected(memberAlone = false)
 
-    private fun openSelected(memberAlone: Boolean) {
-        val node = selectedNode() ?: return
-        val target: Path =
-            when (node) {
-                is BrowserNode.Workspace -> {
-                    node.workspace.project.dir
-                }
-
-                // A member opens its workspace root unless asked otherwise: uv.lock and the shared .venv live there
-                is BrowserNode.Project -> {
-                    node.workspace
-                        ?.takeUnless { memberAlone }
-                        ?.project
-                        ?.dir ?: node.project.dir
-                }
+    /** The folder opening [node] opens. */
+    private fun targetOf(
+        node: BrowserNode,
+        memberAlone: Boolean,
+    ): Path =
+        when (node) {
+            is BrowserNode.Workspace -> {
+                node.workspace.project.dir
             }
+
+            // A member opens its workspace root unless asked otherwise: uv.lock and the shared .venv live there
+            is BrowserNode.Project -> {
+                node.workspace
+                    ?.takeUnless { memberAlone }
+                    ?.project
+                    ?.dir ?: node.project.dir
+            }
+        }
+
+    private fun openSelected(
+        memberAlone: Boolean,
+        windowTarget: WindowTarget = WindowTarget.ASK,
+    ) {
+        val node = selectedNode() ?: return
+        val target = targetOf(node, memberAlone)
         if (!Files.isDirectory(target)) {
             Messages.showErrorDialog(contentPanel, PyProjectHubBundle.message("browser.open.missing", target), title)
             startScan()
             return
         }
+        val workspaceInterpreter = workspaceInterpreterFor(node, memberAlone)
         settings.recordOpened(target)
         close(OK_EXIT_CODE)
-        ProjectOpener.open(target, currentProject)
+        ProjectOpener.open(target, currentProject, windowTarget, workspaceInterpreter)
     }
+
+    /** A member opened alone doesn't see the workspace root's .venv, so it is handed over explicitly unless turned off. */
+    private fun workspaceInterpreterFor(
+        node: BrowserNode,
+        memberAlone: Boolean,
+    ): Path? {
+        if (!memberAlone || !settings.state.useWorkspaceInterpreter) return null
+        val (project, workspace) = node as? BrowserNode.Project ?: return null
+        val root = workspace ?: return null
+        return WorkspaceInterpreter.locate(project.dir, root.project.dir)
+    }
+
+    /** The interpreter Open Member Alone would hand to the opened project for the current selection. */
+    @get:TestOnly
+    internal val memberAloneInterpreterForTests: Path? get() = selectedNode()?.let { workspaceInterpreterFor(it, memberAlone = true) }
 
     @TestOnly
     internal fun awaitScanForTests() {
@@ -403,10 +547,19 @@ class ProjectBrowserDialog(
     internal val isOpenMemberEnabledForTests: Boolean get() = openMemberAction.isEnabled
 
     @get:TestOnly
+    internal val openMemberTextForTests: String? get() = openMemberAction.getValue(Action.NAME) as? String
+
+    @get:TestOnly
     internal val treeForTests: Tree get() = tree
 
     @get:TestOnly
     internal val searchForTests: SearchTextField get() = search
+
+    @get:TestOnly
+    internal val contextMenuForTests: DefaultActionGroup get() = contextMenu
+
+    @get:TestOnly
+    internal val statusForTests: String get() = status.text
 
     @get:TestOnly
     internal val offeredRootsForTests: List<Path> get() = offeredRoots

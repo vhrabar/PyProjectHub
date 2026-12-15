@@ -83,10 +83,10 @@ internal class WorkspaceResolver(
             root: PyProject,
             dir: Path,
         ): Boolean {
-            val decl = root.uvWorkspace ?: return false
+            val (members, exclude) = root.uvWorkspace ?: return false
             if (dir == root.dir || !dir.startsWith(root.dir)) return false
             val relative = root.dir.relativize(dir)
-            return decl.members.any { glob(it).matches(relative) } && decl.exclude.none { glob(it).matches(relative) }
+            return members.any { glob(it).matches(relative) } && exclude.none { glob(it).matches(relative) }
         }
 
         fun memberDepth(decl: UvWorkspaceDecl): Int =
