@@ -66,15 +66,11 @@ object ProjectOpener {
             }
 
             WindowTarget.NEW_WINDOW -> {
-                OpenProjectTask { forceOpenInNewFrame = true }
+                OpenProjectTasks.newWindow()
             }
 
             WindowTarget.THIS_WINDOW -> {
-                OpenProjectTask {
-                    forceOpenInNewFrame = current == null
-                    forceReuseFrame = current != null
-                    projectToClose = current
-                }
+                OpenProjectTasks.replacing(current)
             }
         }
 }
