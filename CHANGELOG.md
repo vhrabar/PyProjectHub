@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-15
+
 ### Added
 
 - **Open Member Alone** now sets up the workspace's shared `.venv` as the member's interpreter when the project has none yet. A notification names the interpreter and offers **Undo**. An interpreter that's already configured is never replaced. Turn this off in **Settings | Tools | PyProjectHub**.
@@ -39,6 +41,7 @@
 - Search across names, descriptions, keywords, authors, dependencies and paths; filter by tool (uv, Poetry, PDM, Hatch, Flit, Maturin, setuptools) and by supported Python version; sort by name, last modified, recently opened or path. The browser remembers these choices.
 - Opening a workspace member opens its workspace root by default, so the shared `uv.lock` and `.venv` are used. **Open Member Alone** opens just the package.
 
-[Unreleased]: https://github.com/vhrabar/PyProjectHub/compare/0.0.2...HEAD
+[Unreleased]: https://github.com/vhrabar/PyProjectHub/compare/0.1.0...HEAD
+[0.1.0]: https://github.com/vhrabar/PyProjectHub/compare/0.0.2...0.1.0
 [0.0.2]: https://github.com/vhrabar/PyProjectHub/compare/0.0.1...0.0.2
 [0.0.1]: https://github.com/vhrabar/PyProjectHub/commits/0.0.1
